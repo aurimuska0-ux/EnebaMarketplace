@@ -1,0 +1,6 @@
+# Local SQLite database files and journals
+/database/*.sqlite
+/database/*.sqlite3
+/database/*-journal
+/database/*-wal
+/database/*-shm

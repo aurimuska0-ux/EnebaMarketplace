@@ -1,75 +1,48 @@
-# React + TypeScript + Vite
+# GameMarket Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This folder contains the GameMarket browser application, built with React, TypeScript, and Vite. The page components and API requests are in `src/App.tsx`; `src/main.tsx` mounts the React app; `src/index.css` contains global, component, and responsive styles.
 
-Currently, two official plugins are available:
+## Requirements
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js 20.19+ or 22.12+ for the locked Vite 8 toolchain.
+- npm.
+- The PHP API running at `http://127.0.0.1:8000` for live catalog and account features.
 
-## React Compiler
+## Install and run
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+From Windows PowerShell:
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+cd C:\Users\manta\EnebaMarketplace\frontend
+npm ci
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Open the address printed by Vite, normally `http://localhost:5173`. Start the PHP backend separately; setup and launch instructions are in the root and `backend/README.md` files.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Available scripts
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+npm run dev      # Start the local Vite development server
+npm run build    # Type-check and create a production frontend build in dist/
+npm run lint     # Run ESLint
+npm run preview  # Preview an existing production build locally
 ```
+
+There is no automated frontend test script configured in `package.json`.
+
+## Current application behavior
+
+- The Store loads products from `GET http://127.0.0.1:8000/api/products`; search text is sent as the `search` query parameter.
+- Platform, region, maximum-price, and sort controls filter/sort the loaded Store results. The same search, filters, and sort selection also apply to Deals results.
+- The homepage loads its banner, Best Sellers, and Deals sections from their respective backend routes.
+- Product details load seller offers from `/api/products/{id}/offers`.
+- Cart contents are persisted in browser `localStorage`. Passwords and PHP session state are not stored there; session restoration uses `GET /api/me` with credentials.
+- Checkout sends offer IDs to the backend with credentials. The backend returns a fictional demo key after a successful simulated purchase; the frontend clears the cart only after a successful response and does not store keys in `localStorage`.
+- My orders requires a logged-in session and displays order details without digital keys.
+
+## Local API connection
+
+The API base URLs are currently constants in `src/App.tsx`, including `http://127.0.0.1:8000/api`. No Vite proxy or environment-based API URL is configured. The backend CORS allowlist currently permits `http://localhost:5173` and `http://127.0.0.1:5173` and allows credentials for PHP sessions. If the frontend is opened from a different origin, browser API requests may be blocked.
+
+For user registration, login, order history, and checkout, keep the backend running and use the supported local frontend origin. See the root README for complete setup instructions and demo limitations.
