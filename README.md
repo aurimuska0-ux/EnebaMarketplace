@@ -190,3 +190,8 @@ PHP's default file-based sessions are local to the running container. A restart 
 - The Neon connection URI is stored in the root `.env`, ignored by Git. Never print or publish it. Do not place it in frontend or backend source files.
 - Existing SQLite data remains local and is not migrated. Neon contains only the schema and idempotent demo rows created by the setup routine unless records are added separately.
 - The PHP built-in server is for local development only. Review authentication, CSRF protections, rate limiting, database backups and hosting persistence before any public deployment.
+
+## AI Conversation Log
+The full AI-assisted development conversation for this project is available here:
+https://chatgpt.com/share/6b1c73f2-1cd8-83eb-8acf-60af2b308405
+https://chatgpt.com/s/cx_6b1c75138d48819187d2a6003cdb6228
