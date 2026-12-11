@@ -4,3 +4,12 @@
 /database/*-journal
 /database/*-wal
 /database/*-shm
+
+# Local secrets and environment-specific settings
+/.env
+/.env.*
+!/.env.example
+.env
+/frontend/.env
+/frontend/.env.*
+!/frontend/.env.example

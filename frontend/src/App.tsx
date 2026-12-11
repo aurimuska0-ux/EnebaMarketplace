@@ -125,13 +125,16 @@ type UserOrder = {
 type AppView = 'home' | 'details' | 'cart' | 'checkout' | 'orders'
 type SortOption = 'recommended' | 'price-low-high' | 'price-high-low' | 'name-a-z' | 'name-z-a'
 
-const productsApiUrl = 'http://127.0.0.1:8000/api/products'
-const bestSellersApiUrl = 'http://127.0.0.1:8000/api/home/best-sellers'
-const dealsApiUrl = 'http://127.0.0.1:8000/api/home/deals'
-const bannerApiUrl = 'http://127.0.0.1:8000/api/home/banner'
-const checkoutApiUrl = 'http://127.0.0.1:8000/api/checkout'
-const authApiBaseUrl = 'http://127.0.0.1:8000/api'
-const ordersApiUrl = 'http://127.0.0.1:8000/api/orders'
+// Vite embeds this public API base URL during build. The local fallback keeps
+// the existing WSL/PHP development setup working without extra configuration.
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '')
+const productsApiUrl = `${apiBaseUrl}/products`
+const bestSellersApiUrl = `${apiBaseUrl}/home/best-sellers`
+const dealsApiUrl = `${apiBaseUrl}/home/deals`
+const bannerApiUrl = `${apiBaseUrl}/home/banner`
+const checkoutApiUrl = `${apiBaseUrl}/checkout`
+const authApiBaseUrl = apiBaseUrl
+const ordersApiUrl = `${apiBaseUrl}/orders`
 const cartStorageKey = 'gamemarket-cart'
 
 const artClasses = [
@@ -562,7 +565,7 @@ function ProductDetails({
 
     async function loadOffers() {
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/products/${game.id}/offers`)
+        const response = await fetch(`${productsApiUrl}/${game.id}/offers`)
 
         if (!response.ok) {
           throw new Error(`The offers API returned HTTP ${response.status}.`)

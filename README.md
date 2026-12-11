@@ -16,7 +16,7 @@ GameMarket is a learning project for a digital game marketplace. Visitors can br
 
 - Frontend: React 19, TypeScript, Vite 8, CSS.
 - Backend: PHP 8.5, PDO, PHP sessions, JSON REST endpoints.
-- Database: SQLite through PDO SQLite (`pdo_sqlite`).
+- Database: Neon PostgreSQL through PDO PostgreSQL (`pdo_pgsql`).
 - No frontend proxy or extra runtime package is used for API requests.
 
 ## Project structure
@@ -25,17 +25,21 @@ GameMarket is a learning project for a digital game marketplace. Visitors can br
 EnebaMarketplace/
 ├── backend/
 │   ├── public/index.php       # REST API front controller
-│   ├── src/Database.php      # SQLite connection, schema and demo seed data
-│   ├── setup_database.php    # Creates/prepares the local database
+│   ├── src/Database.php      # Neon connection, schema and demo seed data
+│   ├── setup_database.php    # Creates/prepares the Neon schema
+│   ├── Dockerfile            # Render PHP/Apache image and pdo_pgsql setup
+│   ├── apache-vhost.conf     # Public document root and API front-controller routing
+│   ├── docker-entrypoint.sh  # Uses Render's PORT to configure Apache
 │   └── README.md
 ├── database/
-│   ├── gamemarket.sqlite     # Local database created by the setup script (ignored by Git)
+│   ├── gamemarket.sqlite     # Legacy local SQLite data; not used by the PostgreSQL backend
 │   └── README.md
 ├── frontend/
 │   ├── src/App.tsx           # Marketplace UI and API calls
 │   ├── src/main.tsx          # React entry point
 │   ├── src/index.css         # Global and responsive styles
 │   ├── package.json
+│   ├── .env.example          # Optional local Vite API URL example
 │   └── README.md
 └── README.md
 ```
@@ -43,25 +47,33 @@ EnebaMarketplace/
 ## Requirements
 
 - Windows with WSL available, or another environment that can run PHP and Node.js.
-- PHP 8.5 CLI with PDO and the PDO SQLite extension enabled in WSL.
+- PHP 8.5 CLI with PDO and the PDO PostgreSQL extension (`pdo_pgsql`) enabled in WSL.
 - Node.js compatible with the locked Vite version: Node.js 20.19+ or 22.12+.
 - npm (included with Node.js).
 - A browser.
 
-The PHP server and frontend are developed as separate processes. The frontend currently calls `http://127.0.0.1:8000/api`, and the backend allows the local Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`.
+The PHP server and frontend are developed as separate processes. By default, the frontend calls `http://127.0.0.1:8000/api`; you can override this with the Vite `VITE_API_BASE_URL` environment variable. Locally, the backend allows the Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`.
 
-## Prepare the SQLite database (WSL)
+## Configure and prepare Neon PostgreSQL (WSL)
 
 Open a WSL terminal and move to the project’s backend directory. For this Windows checkout path, WSL normally mounts `C:` at `/mnt/c`:
 
 ```bash
 cd /mnt/c/Users/manta/EnebaMarketplace/backend
 php -v
-php -m | grep -Ei 'PDO|pdo_sqlite'
+php -m | grep -Ei 'PDO|pdo_pgsql'
+```
+
+Put the Neon PostgreSQL connection URI in the project-root `.env` file as `DATABASE_URL`. Keep this secret local. The root `.gitignore` excludes `.env`.
+
+Then prepare the remote schema:
+
+```bash
+cd /mnt/c/Users/manta/EnebaMarketplace/backend
 php setup_database.php
 ```
 
-The last command creates or updates `../database/gamemarket.sqlite`, creates missing tables, and inserts the initializer’s demo banner, catalog offers, and clearly fictional demo keys without intentionally duplicating them. It does not reset an existing database or replenish keys that have already been assigned. If a demo offer has no unused key, checkout rejects it until inventory is replenished. The setup script should be run from `backend/` as shown; `Database.php` resolves the database path relative to the project.
+The setup command creates missing PostgreSQL tables and inserts the configured demo banner, sample products/offers, and fictional keys if they are absent. It does not reset remote data or restore keys that were assigned by a purchase. The existing local SQLite file is left untouched and its users/orders are not automatically copied to Neon.
 
 ## Run the PHP backend (WSL)
 
@@ -105,7 +117,7 @@ npm run lint
 2. In GameMarket, choose **Register** and create an account with a valid email address and a password of at least 8 characters.
 3. Sign in if you are not signed in already. The PHP session cookie is used for protected requests.
 4. Open a product, choose an available seller offer, and add it to the cart.
-5. Continue to checkout and choose **Complete demo purchase**. The frontend sends offer IDs; the backend reads prices and available keys from SQLite, creates the order in a transaction, and returns the demo key once.
+5. Continue to checkout and choose **Complete demo purchase**. The frontend sends offer IDs; the backend reads prices and available keys from Neon PostgreSQL, creates the order in a transaction, and returns the demo key once.
 6. Open **My orders** to view the order summary. Digital keys are not displayed in order history.
 
 This is not a real payment. The project does not contact a payment provider or charge money. Demo keys are fictional placeholders and cannot activate real games. A key can be assigned only once; repeating purchases requires another unused key for the offer.
@@ -118,9 +130,9 @@ Base URL during local development: `http://127.0.0.1:8000/api`.
 | --- | --- | --- |
 | `GET` | `/health` | Backend health check. |
 | `GET` | `/products` | List products; accepts the optional `search` query parameter. |
-| `POST` | `/products` | Create a product (development endpoint; currently has no admin authentication). |
+| `POST` | `/products` | Local development only; returns HTTP 403 in production (no admin authentication is implemented). |
 | `GET` | `/products/{id}/offers` | List seller offers for a product. |
-| `POST` | `/products/{id}/offers` | Create an offer (development endpoint; currently has no admin authentication). |
+| `POST` | `/products/{id}/offers` | Local development only; returns HTTP 403 in production (no admin authentication is implemented). |
 | `GET` | `/home/banner` | Return the active homepage banner or an empty array. |
 | `GET` | `/home/best-sellers` | Return up to six products ranked by units in `simulated_paid` orders. |
 | `GET` | `/home/deals` | Return up to six available offers, ordered by offer price. |
@@ -130,14 +142,51 @@ Base URL during local development: `http://127.0.0.1:8000/api`.
 | `GET` | `/orders` | Return the signed-in user’s order history (no keys); requires a session. |
 | `POST` | `/checkout` | Complete a demo purchase; requires a session and a non-empty `offer_ids` array. |
 
-The API uses JSON for request and response bodies where applicable. Checkout does not trust prices sent by the browser. The backend enables SQLite foreign-key enforcement and uses prepared statements for database input.
+The API uses JSON for request and response bodies where applicable. Checkout does not trust prices sent by the browser. PostgreSQL enforces the declared foreign keys; backend queries use prepared statements.
+
+## Deploy on Render (manual setup; these instructions do not deploy)
+
+Deploy two separate Render services from this repository: a Docker Web Service for PHP and a Static Site for Vite. Configure the services in the Render Dashboard; do not put secrets in source files or Docker build arguments.
+
+### PHP API Docker Web Service
+
+Create a Web Service and choose **Docker** as the runtime. Set **Root Directory** to `backend` so the Docker build context contains only the backend. The Dockerfile installs PHP's `pdo_pgsql` extension, serves only `backend/public`, routes API paths to the PHP front controller, and reads Render's `PORT` at container startup.
+
+Set these Render environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | Neon PostgreSQL connection URI, entered as a secret in the Render Dashboard. Never add it to this repository. |
+| `APP_ENV` | `production`; disables the unauthenticated product and offer creation routes. |
+| `FRONTEND_ORIGIN` | Exact public frontend origin, such as `https://your-store.onrender.com` with no trailing slash. |
+
+Render supplies `PORT` for the Web Service. The API health check is `GET /api/health`; it should return `{"status":"ok"}`. The backend accepts only the configured `FRONTEND_ORIGIN` in production and fails closed if production mode is enabled without an origin. `APP_ENV=production` or a configured `FRONTEND_ORIGIN` disables the unauthenticated product and offer creation routes. Its PHP session cookie uses `SameSite=None; Secure` for the cross-origin HTTPS frontend. Local CORS origins remain available only when production mode is not enabled and `FRONTEND_ORIGIN` is absent.
+
+### React/Vite Static Site
+
+Create a Static Site from the same repository and set **Root Directory** to `frontend`.
+
+| Setting | Value |
+| --- | --- |
+| Build Command | `npm ci && npm run build` |
+| Publish Directory | `dist` |
+| Build Environment Variable | `VITE_API_BASE_URL=https://your-api.onrender.com/api` |
+
+Replace the example hostnames with the actual Render service URLs. Vite embeds `VITE_API_BASE_URL` into the frontend during the build, so changing it requires a new frontend build. It is a public API address, not a secret. After creating both services, set the frontend's exact HTTPS origin in the backend's `FRONTEND_ORIGIN` and update/rebuild the frontend if its backend URL changes.
+
+### Important before making the services public
+
+The product-creation and offer-creation routes have no admin authentication and return HTTP 403 in production; they remain enabled for local development. This project also has no real payment provider, CSRF-token system, rate limiting, or production operations setup. Checkout is simulated and demo keys are fictional. Add the needed protections before treating this as a public commercial marketplace.
+
+PHP's default file-based sessions are local to the running container. A restart can sign users out, and multiple backend instances do not share session files; this setup is suitable for a single-instance demo, not reliable scaled authentication.
 
 ## Security and demo limitations
 
 - This project is an educational prototype, not a production marketplace.
 - Checkout is simulated, with no real payment processing.
 - Demo digital keys are fictional and must never be treated as valid licenses.
-- Product and offer creation endpoints are currently not protected by an admin role. Do not expose them on a public deployment as-is.
-- CORS and frontend API URLs are configured for local development; production domains, HTTPS session settings, and deployment configuration have not been added.
-- The SQLite database is local, ignored by Git, and contains mutable demo data. Do not publish a database containing real user data, orders, or keys.
-- The PHP built-in server is not a production web server. Review authentication, CSRF protections, rate limiting, database backups and hosting persistence before any public deployment.
+- Product and offer creation endpoints have no admin authentication; they are disabled when production mode is configured (`APP_ENV=production` or `FRONTEND_ORIGIN` is set).
+- CORS and frontend API URLs support Render configuration through `FRONTEND_ORIGIN` and `VITE_API_BASE_URL`; Render dashboard values still need to be set and the services deployed.
+- The Neon connection URI is stored in the root `.env`, ignored by Git. Never print or publish it. Do not place it in frontend or backend source files.
+- Existing SQLite data remains local and is not migrated. Neon contains only the schema and idempotent demo rows created by the setup routine unless records are added separately.
+- The PHP built-in server is for local development only. Review authentication, CSRF protections, rate limiting, database backups and hosting persistence before any public deployment.

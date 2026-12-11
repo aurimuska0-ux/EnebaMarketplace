@@ -6,7 +6,7 @@ This folder contains the GameMarket browser application, built with React, TypeS
 
 - Node.js 20.19+ or 22.12+ for the locked Vite 8 toolchain.
 - npm.
-- The PHP API running at `http://127.0.0.1:8000` for live catalog and account features.
+- The PHP API running locally at `http://127.0.0.1:8000` for live catalog and account features. Its URL can be changed with `VITE_API_BASE_URL`.
 
 ## Install and run
 
@@ -43,6 +43,16 @@ There is no automated frontend test script configured in `package.json`.
 
 ## Local API connection
 
-The API base URLs are currently constants in `src/App.tsx`, including `http://127.0.0.1:8000/api`. No Vite proxy or environment-based API URL is configured. The backend CORS allowlist currently permits `http://localhost:5173` and `http://127.0.0.1:5173` and allows credentials for PHP sessions. If the frontend is opened from a different origin, browser API requests may be blocked.
+The app reads one API base URL from `VITE_API_BASE_URL` and builds all route URLs from it. If that variable is missing, it falls back to `http://127.0.0.1:8000/api`, preserving the existing local setup. `frontend/.env.example` shows the local value; copy it to `.env.local` only if you need to override the default. Do not put database credentials or other secrets in Vite environment variables because values prefixed with `VITE_` are included in browser code.
 
 For user registration, login, order history, and checkout, keep the backend running and use the supported local frontend origin. See the root README for complete setup instructions and demo limitations.
+
+## Render Static Site settings
+
+Create a Render Static Site with **Root Directory** set to `frontend`:
+
+- **Build Command:** `npm ci && npm run build`
+- **Publish Directory:** `dist`
+- **Build Environment Variable:** `VITE_API_BASE_URL=https://your-api.onrender.com/api`
+
+Replace the example API host with the deployed backend URL. Vite reads this value at build time, so update it and rebuild the static site if the backend address changes. Configure the matching exact frontend URL as `FRONTEND_ORIGIN` on the backend service so login/session requests can use credentialed CORS.

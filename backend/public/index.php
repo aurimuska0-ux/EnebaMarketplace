@@ -49,10 +49,27 @@ $isProductOffersRoute = preg_match(
 
 header('Content-Type: application/json; charset=utf-8');
 
-$allowedOrigins = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-];
+$configuredFrontendOrigin = getenv('FRONTEND_ORIGIN');
+$isProductionFrontendConfigured = is_string($configuredFrontendOrigin)
+    && trim($configuredFrontendOrigin) !== '';
+$configuredEnvironment = getenv('APP_ENV');
+$isProduction = (is_string($configuredEnvironment)
+    && strtolower(trim($configuredEnvironment)) === 'production')
+    || $isProductionFrontendConfigured;
+
+if ($isProductionFrontendConfigured) {
+    // In production, allow only the exact frontend origin configured on Render.
+    $allowedOrigins = [trim($configuredFrontendOrigin)];
+} elseif ($isProduction) {
+    // Fail closed if production is enabled but its frontend origin is missing.
+    $allowedOrigins = [];
+} else {
+    // Without a production origin configured, keep the local Vite origins available.
+    $allowedOrigins = [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+    ];
+}
 
 if (in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
@@ -70,14 +87,17 @@ if (
     exit;
 }
 
-$startUserSession = static function (): bool {
+$startUserSession = static function () use ($isProduction): bool {
     if (session_status() === PHP_SESSION_ACTIVE) {
         return true;
     }
 
-    $isHttps = isset($_SERVER['HTTPS'])
+    $forwardedProtocol = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+    $isHttps = $isProduction
+        || $forwardedProtocol === 'https'
+        || (isset($_SERVER['HTTPS'])
         && $_SERVER['HTTPS'] !== ''
-        && strtolower((string) $_SERVER['HTTPS']) !== 'off';
+        && strtolower((string) $_SERVER['HTTPS']) !== 'off');
 
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
@@ -87,7 +107,9 @@ $startUserSession = static function (): bool {
         'path' => '/',
         'secure' => $isHttps,
         'httponly' => true,
-        'samesite' => 'Lax',
+        // Cross-origin frontend/backend requests need SameSite=None in production.
+        // Locally, Lax keeps cookies usable over the plain-HTTP Vite development server.
+        'samesite' => $isProduction ? 'None' : 'Lax',
     ]);
 
     return session_start();
@@ -151,7 +173,8 @@ if ($method === 'POST' && $path === '/api/register') {
         $createdAt = date('Y-m-d H:i:s');
         $statement = $pdo->prepare(
             'INSERT INTO users (name, email, password_hash, created_at)
-             VALUES (:name, :email, :password_hash, :created_at)'
+             VALUES (:name, :email, :password_hash, :created_at)
+             RETURNING id'
         );
         $statement->execute([
             ':name' => $name,
@@ -159,9 +182,10 @@ if ($method === 'POST' && $path === '/api/register') {
             ':password_hash' => $passwordHash,
             ':created_at' => $createdAt,
         ]);
+        $userId = (int) $statement->fetchColumn();
     } catch (PDOException $exception) {
-        $sqliteErrorCode = (int) ($exception->errorInfo[1] ?? 0);
-        if (($sqliteErrorCode & 0xFF) === 19) {
+        $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
+        if ($sqlState === '23505') {
             $sendRegistrationError(409, 'An account with this email address already exists.');
         }
 
@@ -172,7 +196,7 @@ if ($method === 'POST' && $path === '/api/register') {
 
     http_response_code(201);
     echo json_encode([
-        'id' => (int) $pdo->lastInsertId(),
+        'id' => $userId,
         'name' => $name,
         'email' => $email,
         'created_at' => $createdAt,
@@ -523,6 +547,12 @@ if ($method === 'GET' && $path === '/api/home/banner') {
 }
 
 if ($method === 'POST' && $path === '/api/products') {
+    if ($isProduction) {
+        http_response_code(403);
+        echo json_encode(['error' => 'Product creation is disabled in production.']);
+        exit;
+    }
+
     $sendBadRequest = static function (string $message): void {
         http_response_code(400);
         echo json_encode(['error' => $message]);
@@ -574,7 +604,8 @@ if ($method === 'POST' && $path === '/api/products') {
     $createdAt = date('Y-m-d H:i:s');
     $statement = $pdo->prepare(
         'INSERT INTO products (name, description, platform, region, price, created_at)
-         VALUES (:name, :description, :platform, :region, :price, :created_at)'
+         VALUES (:name, :description, :platform, :region, :price, :created_at)
+         RETURNING id'
     );
     $statement->execute([
         ':name' => trim($input->name),
@@ -584,9 +615,10 @@ if ($method === 'POST' && $path === '/api/products') {
         ':price' => $input->price,
         ':created_at' => $createdAt,
     ]);
+    $productId = (int) $statement->fetchColumn();
 
     $product = [
-        'id' => (int) $pdo->lastInsertId(),
+        'id' => $productId,
         'name' => trim($input->name),
         'description' => $optionalValues['description'],
         'platform' => $optionalValues['platform'],
@@ -635,6 +667,12 @@ if ($method === 'GET' && $isProductOffersRoute) {
 }
 
 if ($method === 'POST' && $isProductOffersRoute) {
+    if ($isProduction) {
+        http_response_code(403);
+        echo json_encode(['error' => 'Offer creation is disabled in production.']);
+        exit;
+    }
+
     $sendBadRequest = static function (string $message): void {
         http_response_code(400);
         echo json_encode(['error' => $message]);
@@ -699,7 +737,8 @@ if ($method === 'POST' && $isProductOffersRoute) {
 
     $statement = $pdo->prepare(
         'INSERT INTO offers (product_id, seller_name, price, region)
-         VALUES (:product_id, :seller_name, :price, :region)'
+         VALUES (:product_id, :seller_name, :price, :region)
+         RETURNING id'
     );
     $statement->execute([
         ':product_id' => $productId,
@@ -707,9 +746,10 @@ if ($method === 'POST' && $isProductOffersRoute) {
         ':price' => $input->price,
         ':region' => trim($input->region),
     ]);
+    $offerId = (int) $statement->fetchColumn();
 
     $offer = [
-        'id' => (int) $pdo->lastInsertId(),
+        'id' => $offerId,
         'product_id' => $productId,
         'seller_name' => trim($input->seller_name),
         'price' => (float) $input->price,
@@ -859,7 +899,8 @@ if ($method === 'POST' && $path === '/api/checkout') {
         $createdAt = date('Y-m-d H:i:s');
         $orderStatement = $pdo->prepare(
             'INSERT INTO orders (user_id, total, status, created_at)
-             VALUES (:user_id, :total, :status, :created_at)'
+             VALUES (:user_id, :total, :status, :created_at)
+             RETURNING id'
         );
         $orderStatement->execute([
             ':user_id' => $checkoutUserId,
@@ -867,11 +908,12 @@ if ($method === 'POST' && $path === '/api/checkout') {
             ':status' => 'simulated_paid',
             ':created_at' => $createdAt,
         ]);
-        $orderId = (int) $pdo->lastInsertId();
+        $orderId = (int) $orderStatement->fetchColumn();
 
         $orderItemStatement = $pdo->prepare(
             'INSERT INTO order_items (order_id, offer_id, product_name, seller_name, region, price)
-             VALUES (:order_id, :offer_id, :product_name, :seller_name, :region, :price)'
+             VALUES (:order_id, :offer_id, :product_name, :seller_name, :region, :price)
+             RETURNING id'
         );
         $assignKeyStatement = $pdo->prepare(
             'UPDATE digital_keys
@@ -900,7 +942,7 @@ if ($method === 'POST' && $path === '/api/checkout') {
                 ':region' => $offer['region'],
                 ':price' => $offer['price'],
             ]);
-            $orderItemId = (int) $pdo->lastInsertId();
+            $orderItemId = (int) $orderItemStatement->fetchColumn();
 
             $assignKeyStatement->execute([
                 ':order_item_id' => $orderItemId,
